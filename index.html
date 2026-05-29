@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>순시부호 (Instantaneous Code) — 인터랙티브 학습</title>
+  <link rel="stylesheet" href="src/styles.css">
+  <!-- @MX:NOTE: modulepreload — FCP 단축 (step070 최적화). -->
+  <link rel="modulepreload" href="src/app.js">
+  <link rel="modulepreload" href="src/code-table.js">
+  <link rel="modulepreload" href="src/code-tree.js">
+  <link rel="modulepreload" href="src/bit-stream.js">
+  <link rel="modulepreload" href="src/kraft.js">
+  <link rel="modulepreload" href="src/huffman.js">
+  <link rel="modulepreload" href="src/svg-renderer.js">
+  <link rel="modulepreload" href="src/card-controller.js">
+  <style>
+    /* ── 앱 전용 보충 CSS (styles.css 토큰 확장) ─────────────────── */
+
+    /* 그리드 스토리보드 */
+    .grid-storyboard {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--space-5);
+      padding: var(--space-5);
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    @media (max-width: 1023px) {
+      .grid-storyboard { grid-template-columns: 1fr; gap: var(--space-4); padding: var(--space-4); }
+    }
+
+    /* 카드 셀 */
+    .grid-cell {
+      background: var(--bg);
+      border-radius: var(--radius-4);
+      border: 1px solid var(--border);
+      border-left: 4px solid transparent;
+      padding: var(--space-5);
+      min-height: clamp(320px, 45vh, 520px);
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 300ms ease-in-out, transform 300ms ease-in-out,
+                  border-left-color 200ms ease-in-out;
+    }
+    .grid-cell:nth-child(odd) { background: var(--bg-alt); }
+    .grid-cell.is-active { border-left-color: var(--accent); }
+    .grid-cell.is-dimmed { opacity: 0.65; }
+
+    /* 배지 */
+    .cell-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--accent); color: #fff;
+      font-size: 13px; font-weight: var(--fw-bold);
+      margin-bottom: var(--space-2); font-family: var(--font-ui);
+    }
+
+    /* 셀 내부 2열 레이아웃 */
+    .cell-inner {
+      display: grid;
+      grid-template-columns: 2fr 3fr;
+      gap: var(--space-4);
+      height: 100%;
+      align-items: start;
+    }
+    @media (max-width: 767px) {
+      .cell-inner { grid-template-columns: 1fr; gap: var(--space-3); }
+      .cell-concept { order: 1; }
+      .cell-widget  { order: 2; }
+    }
+
+    .cell-concept { padding-right: var(--space-3); }
+    .cell-widget  { display: flex; flex-direction: column; gap: var(--space-3); }
+
+    /* 입력 컨트롤 */
+    input[type="text"] {
+      font-family: var(--font-mono); font-size: var(--fs-1);
+      border: 1px solid var(--border); border-radius: var(--radius-3);
+      padding: var(--space-2) var(--space-3);
+      background: var(--bg); color: var(--fg);
+      width: 100%; outline: none;
+      transition: border-color 150ms;
+    }
+    input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent); }
+
+    /* 버튼 */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 44px; min-height: 44px;
+      padding: var(--space-2) var(--space-3);
+      border-radius: var(--radius-3); border: 1px solid var(--border);
+      background: var(--bg); color: var(--fg);
+      font-family: var(--font-ui); font-size: var(--fs-1);
+      cursor: pointer; transition: background 150ms, border-color 150ms;
+    }
+    .btn:hover { background: var(--bg-alt); border-color: var(--accent); }
+    .btn:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .btn:active { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent); color: #fff; border-color: var(--accent);
+    }
+    .btn-primary:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
+
+    /* 배지 (성공/위험/정보) */
+    .badge {
+      display: inline-block; padding: 2px var(--space-2);
+      border-radius: var(--radius-2); font-size: var(--fs-1);
+      font-family: var(--font-ui); font-weight: var(--fw-bold);
+    }
+    .badge-success { background: #dcfce7; color: #166534; }
+    .badge-danger  { background: #fee2e2; color: #991b1b; }
+    .badge-info    { background: #dbeafe; color: #1e40af; }
+
+    /* 피드백 영역 */
+    .feedback {
+      margin-top: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      border-radius: var(--radius-3);
+      background: var(--bg-alt);
+      font-size: var(--fs-1);
+      min-height: 36px;
+    }
+
+    /* 버튼 그룹 */
+    .btn-group { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+
+    /* 코드 테이블 에디터 */
+    .code-table-editor { width: 100%; border-collapse: collapse; font-size: var(--fs-1); }
+    .code-table-editor th, .code-table-editor td {
+      padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+    }
+    .code-table-editor th { font-family: var(--font-ui); font-weight: var(--fw-bold); text-align: left; font-size: var(--fs-1); }
+    .code-table-editor input { border: none; background: transparent; font-family: var(--font-mono); }
+    .code-table-editor input:focus { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: var(--radius-2); }
+    .btn-del-row { background: none; border: none; cursor: pointer; color: var(--accent-danger); padding: 2px 6px; border-radius: var(--radius-2); font-size: 13px; }
+    .btn-del-row:hover { background: #fee2e2; }
+
+    /* 비트 표시 */
+    .bit-display { font-family: var(--font-mono); font-size: 20px; letter-spacing: 4px; line-height: 2; min-height: 40px; }
+    .bit-done    { color: var(--border); }
+    .bit-current { color: var(--accent); font-weight: var(--fw-bold); background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 3px; padding: 0 2px; }
+    .bit-pending { color: var(--fg); }
+
+    /* Kraft 위젯 */
+    .kraft-ok       { color: #166534; font-weight: var(--fw-bold); }
+    .kraft-overflow { color: #991b1b; font-weight: var(--fw-bold); }
+    .kraft-breakdown { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--text-muted); margin-top: var(--space-2); }
+    .kraft-term { margin-right: var(--space-2); }
+
+    /* Huffman 큐 */
+    .huff-queue { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) 0; min-height: 40px; }
+    .huff-node {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: var(--space-1) var(--space-3);
+      border-radius: var(--radius-3); border: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: var(--fs-1); cursor: default;
+      transition: background 150ms, border-color 150ms;
+    }
+    .huff-leaf  { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: var(--accent); }
+    .huff-inner { background: var(--bg-alt); }
+
+    /* 코드 테이블 결과 */
+    .huff-result-table { width: 100%; border-collapse: collapse; font-size: var(--fs-1); margin-top: var(--space-3); }
+    .huff-result-table td { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); font-family: var(--font-mono); }
+    .huff-result-table code { font-family: var(--font-mono); color: var(--accent); }
+
+    /* Kraft 인라인 표시 */
+    #kraft-inline { font-family: var(--font-mono); font-size: var(--fs-1); margin-top: var(--space-2); }
+    #decoded-output { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--accent); font-weight: var(--fw-bold); }
+
+    /* SVG 컨테이너 */
+    .svg-container {
+      width: 100%; border: 1px solid var(--border);
+      border-radius: var(--radius-3); background: var(--bg);
+      overflow: hidden;
+    }
+    .svg-container svg { display: block; color: var(--fg); }
+
+    /* 사례 갤러리 (카드 5) */
+    #card-5 { background: var(--bg); border-left: 4px solid var(--accent); }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: var(--space-3);
+      margin-top: var(--space-4);
+    }
+    .gallery-card {
+      padding: var(--space-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-3);
+      background: var(--bg-alt);
+    }
+    .gallery-card h3 { font-size: var(--fs-2); margin-bottom: var(--space-2); }
+    .gallery-card p  { font-size: var(--fs-1); color: var(--text-muted, #6b7280); line-height: 1.6; }
+    .gallery-tag {
+      display: inline-block; padding: 1px var(--space-2);
+      border-radius: var(--radius-2); background: color-mix(in srgb, var(--accent) 10%, transparent);
+      color: #1a3da0; font-size: 12px; font-family: var(--font-mono); font-weight: 700;
+      margin-bottom: var(--space-2);
+    }
+
+    /* sr-only (스크린 리더 전용) */
+    .sr-only {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+    }
+
+    /* 진행 트레일 */
+    .progress-trail {
+      display: flex; align-items: center; gap: var(--space-2);
+      margin-top: var(--space-3);
+    }
+    .step-dot {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--bg-alt); border: 2px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: var(--fw-bold); font-family: var(--font-ui);
+      transition: background 200ms, border-color 200ms;
+    }
+    .step-dot.done { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .step-line { flex: 1; height: 2px; background: var(--border); transition: background 200ms; }
+    .step-line.done { background: var(--accent); }
+
+    /* 도입 문단 */
+    .intro-text { font-size: var(--fs-1); color: var(--text-muted, #6b7280); line-height: 1.7; margin-bottom: var(--space-3); }
+    .concept-highlight { font-family: var(--font-mono); background: color-mix(in srgb, var(--accent) 8%, transparent); padding: 2px 6px; border-radius: var(--radius-2); color: #1a3da0; font-size: var(--fs-1); font-weight: 700; }
+
+    /* 레이블 */
+    label { font-size: var(--fs-1); font-weight: var(--fw-bold); display: block; margin-bottom: var(--space-1); }
+
+    /* 섹션 구분 */
+    .section-divider { margin: var(--space-5) 0; border: none; border-top: 2px solid var(--border); }
+  </style>
+</head>
+<body>
+
+  <!-- ── 헤더 ──────────────────────────────────────────────────── -->
+  <header class="site-header" role="banner">
+    <h1>순시부호 <span style="font-weight:400;font-size:var(--fs-3)">(Instantaneous Code)</span></h1>
+    <p class="subtitle">어떤 부호어도 다른 부호어의 접두사가 아니다 — 인터랙티브 학습</p>
+    <nav class="progress-trail" aria-label="학습 단계 진행">
+      <span class="step-dot done" aria-label="단계 1 완료">1</span>
+      <span class="step-line"></span>
+      <span class="step-dot" aria-label="단계 2">2</span>
+      <span class="step-line"></span>
+      <span class="step-dot" aria-label="단계 3">3</span>
+      <span class="step-line"></span>
+      <span class="step-dot" aria-label="단계 4">4</span>
+    </nav>
+  </header>
+
+  <!-- ── 접근성: aria-live 리전 ─────────────────────────────── -->
+  <div aria-live="polite" aria-atomic="true" class="sr-only" id="live-bitstream">비트 스트림 상태</div>
+  <div aria-live="polite" aria-atomic="true" class="sr-only" id="live-kraft">Kraft 합계</div>
+  <div aria-live="polite" aria-atomic="true" class="sr-only" id="live-huffman">Huffman 단계</div>
+
+  <main>
+    <!-- ── 4단계 그리드 스토리보드 ────────────────────────── -->
+    <section class="grid-storyboard" role="list" aria-label="순시부호 학습 4단계">
+
+      <!-- ── 카드 1: 통신원의 딜레마 (Morse 반전 학습) ──── -->
+      <article class="grid-cell" id="card-1" role="listitem" tabindex="0"
+               aria-label="단계 1: 통신원의 딜레마 — 모스 부호 반전 학습"
+               >
+        <span class="cell-badge" aria-hidden="true">1</span>
+        <div class="cell-inner">
+
+          <!-- 개념 텍스트 -->
+          <div class="cell-concept">
+            <h2>통신원의 딜레마</h2>
+            <p class="intro-text">
+              1840년 전신사는 점(·)과 선(─)을 받아 적습니다.
+              "·"만 들었을 때 <strong>E</strong>로 확정할 수 있을까요?
+              아니면 다음 신호를 기다려야 할까요?
+            </p>
+            <p class="intro-text">
+              모스 부호는 사실 <strong>순시부호가 아닙니다</strong>.
+              <span class="concept-highlight">·</span> = E,
+              <span class="concept-highlight">··</span> = I,
+              <span class="concept-highlight">···</span> = S —
+              E가 I와 S의 <em>접두사(prefix)</em>이기 때문입니다.
+              공백 구분자가 없으면 즉시 복호가 불가능합니다.
+            </p>
+            <p class="intro-text" style="border-left:3px solid var(--accent); padding-left:var(--space-3);">
+              <strong>핵심 반전:</strong> UTF-8, ZIP, QR은 이 문제를
+              <em>prefix-free 설계</em>로 해결했습니다. 카드 2에서 확인하세요.
+            </p>
+          </div>
+
+          <!-- 위젯 -->
+          <div class="cell-widget">
+            <div>
+              <label for="morse-input">모스 기호 입력 (·점, ─선, 공백=글자구분)</label>
+              <input type="text" id="morse-input" value="... --- ..."
+                     placeholder="예: ... --- ..." aria-describedby="morse-hint">
+              <p id="morse-hint" class="intro-text" style="margin-top:var(--space-1);">SOS = ··· ─── ···</p>
+            </div>
+
+            <!-- 비트 표시 -->
+            <div class="bit-display" id="morse-bit-display" aria-label="모스 기호 시각화" role="img">
+              <!-- JS로 채워짐 -->
+            </div>
+
+            <!-- 트리 SVG -->
+            <div class="svg-container">
+              <svg id="svg-morse" role="img" aria-label="모스 부호 이진 트리 — 좌(·점), 우(─선)"></svg>
+            </div>
+
+            <!-- 컨트롤 -->
+            <div class="btn-group">
+              <button class="btn" id="btn-morse-step" aria-label="한 기호 앞으로">▶ 한 칸</button>
+              <button class="btn btn-primary" id="btn-morse-auto" aria-label="자동 재생">▶ 자동 재생</button>
+              <button class="btn" id="btn-morse-reset" aria-label="처음으로 되돌리기">↺ 리셋</button>
+            </div>
+
+            <!-- 피드백 -->
+            <div class="feedback" id="feedback-morse" aria-live="polite" role="status">
+              입력 후 한 기호씩 진행해 보세요. 공백 없이는 모호해집니다!
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ── 카드 2: Prefix-Free 즉시 복호 ─────────────── -->
+      <article class="grid-cell" id="card-2" role="listitem" tabindex="0"
+               aria-label="단계 2: Prefix-Free 즉시 복호 위젯"
+               >
+        <span class="cell-badge" aria-hidden="true">2</span>
+        <div class="cell-inner">
+
+          <!-- 개념 텍스트 -->
+          <div class="cell-concept">
+            <h2>Prefix-Free의 법칙</h2>
+            <p class="intro-text">
+              <strong>순시부호(Instantaneous Code)</strong>는 부호어가 끝나는 순간
+              즉시 복호가 결정되는 부호입니다.
+              어떤 부호어도 다른 부호어의 <em>접두사(prefix)</em>가 되지 않아야 합니다.
+            </p>
+            <p class="intro-text">
+              예시:
+              <span class="concept-highlight">A:0</span>,
+              <span class="concept-highlight">B:10</span>,
+              <span class="concept-highlight">C:11</span>
+              → <strong>✅ prefix-free</strong> (0은 10이나 11의 접두가 아님)
+            </p>
+            <p class="intro-text">
+              충돌 예:
+              <span class="concept-highlight">A:0</span>,
+              <span class="concept-highlight">B:01</span>
+              → <strong>❌ 충돌</strong> (0은 01의 접두사)
+            </p>
+            <p class="intro-text">
+              비트 스트림 <span class="concept-highlight">010110</span>을 한 비트씩 흘려보세요.
+              트리의 리프에 도달하는 순간이 바로 <em>즉시 복호</em> 시점입니다.
+            </p>
+            <div id="kraft-inline" aria-live="polite"></div>
+          </div>
+
+          <!-- 위젯 -->
+          <div class="cell-widget">
+            <!-- 코드 테이블 에디터 -->
+            <div>
+              <label>부호 테이블 편집 (심볼 : 비트열)</label>
+              <table class="code-table-editor" aria-label="부호 테이블 에디터">
+                <thead>
+                  <tr>
+                    <th scope="col">심볼</th>
+                    <th scope="col">비트열</th>
+                    <th scope="col">검증</th>
+                    <th scope="col"><span class="sr-only">삭제</span></th>
+                  </tr>
+                </thead>
+                <tbody id="code-table-body">
+                  <tr>
+                    <td><input type="text" class="sym-input" maxlength="4" value="A" placeholder="심볼" aria-label="심볼 A"></td>
+                    <td><input type="text" class="bits-input" maxlength="8" value="0" placeholder="비트열" aria-label="A의 비트열"></td>
+                    <td class="conflict-cell"><span class="badge badge-success">✓</span></td>
+                    <td><button class="btn-del-row" aria-label="A 행 삭제">✕</button></td>
+                  </tr>
+                  <tr>
+                    <td><input type="text" class="sym-input" maxlength="4" value="B" placeholder="심볼" aria-label="심볼 B"></td>
+                    <td><input type="text" class="bits-input" maxlength="8" value="10" placeholder="비트열" aria-label="B의 비트열"></td>
+                    <td class="conflict-cell"><span class="badge badge-success">✓</span></td>
+                    <td><button class="btn-del-row" aria-label="B 행 삭제">✕</button></td>
+                  </tr>
+                  <tr>
+                    <td><input type="text" class="sym-input" maxlength="4" value="C" placeholder="심볼" aria-label="심볼 C"></td>
+                    <td><input type="text" class="bits-input" maxlength="8" value="11" placeholder="비트열" aria-label="C의 비트열"></td>
+                    <td class="conflict-cell"><span class="badge badge-success">✓</span></td>
+                    <td><button class="btn-del-row" aria-label="C 행 삭제">✕</button></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="btn-group" style="margin-top:var(--space-2)">
+                <button class="btn" id="btn-add-row" aria-label="행 추가">+ 행 추가</button>
+              </div>
+            </div>
+
+            <!-- 코드 트리 SVG -->
+            <div class="svg-container">
+              <svg id="svg-tree" role="img" aria-label="이진 코드 트리 시각화 — 왼쪽(0), 오른쪽(1)"></svg>
+            </div>
+
+            <!-- 비트 스트림 입력 -->
+            <div>
+              <label for="bit-input">비트 스트림 입력 (0과 1만)</label>
+              <input type="text" id="bit-input" value="010110"
+                     placeholder="예: 010110" aria-describedby="bit-hint">
+              <p id="bit-hint" class="sr-only">0과 1로만 이루어진 비트 문자열을 입력하세요</p>
+            </div>
+
+            <!-- 비트 스트림 SVG -->
+            <div class="svg-container">
+              <svg id="svg-bitstream" role="img" aria-label="비트 스트림 진행 시각화"></svg>
+            </div>
+
+            <!-- 복호 결과 -->
+            <div id="decoded-output" aria-live="polite" role="status"></div>
+
+            <!-- 컨트롤 -->
+            <div class="btn-group">
+              <button class="btn btn-primary" id="btn-bit-step" aria-label="비트 한 칸 앞으로">▶ 한 비트</button>
+              <button class="btn" id="btn-bit-auto" aria-label="자동 재생">▶ Auto Play</button>
+              <button class="btn" id="btn-bit-reset" aria-label="처음으로">↺ 리셋</button>
+            </div>
+
+            <!-- 피드백 -->
+            <div class="feedback" id="feedback-prefix" aria-live="polite" role="status">
+              부호 테이블을 편집하고 비트 스트림을 흘려보세요.
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ── 카드 3: Kraft 부등식 ──────────────────────── -->
+      <article class="grid-cell" id="card-3" role="listitem" tabindex="0"
+               aria-label="단계 3: Kraft 부등식 — 순시부호 존재 조건"
+               >
+        <span class="cell-badge" aria-hidden="true">3</span>
+        <div class="cell-inner">
+
+          <!-- 개념 텍스트 -->
+          <div class="cell-concept">
+            <h2>Kraft 부등식</h2>
+            <p class="intro-text">
+              순시부호가 존재하려면 다음 조건을 반드시 만족해야 합니다:
+            </p>
+            <p style="font-family:var(--font-mono);font-size:var(--fs-3);text-align:center;margin:var(--space-3) 0;color:var(--accent)">
+              Σ 2<sup>−ℓᵢ</sup> ≤ 1
+            </p>
+            <p class="intro-text">
+              <strong>직관:</strong> 이진 트리의 모든 리프가 차지하는
+              "면적의 합"이 전체 트리 용량(1.0)을 초과할 수 없습니다.
+            </p>
+            <p class="intro-text">
+              예시:
+            </p>
+            <ul style="font-size:var(--fs-1);padding-left:var(--space-3);line-height:2;">
+              <li><span class="concept-highlight">[1,2,2]</span> → 0.5+0.25+0.25 = <strong style="color:#166534">1.0 ✅</strong></li>
+              <li><span class="concept-highlight">[1,1,1]</span> → 0.5+0.5+0.5 = <strong style="color:#991b1b">1.5 ❌</strong></li>
+              <li><span class="concept-highlight">[2,2,3,3]</span> → 0.25×2+0.125×2 = <strong style="color:#166534">0.75 ✅</strong></li>
+            </ul>
+          </div>
+
+          <!-- 위젯 -->
+          <div class="cell-widget">
+            <div>
+              <label for="kraft-lengths">부호어 길이 배열 (쉼표 구분)</label>
+              <input type="text" id="kraft-lengths" value="1, 2, 2"
+                     placeholder="예: 1, 2, 2" aria-describedby="kraft-hint">
+              <p id="kraft-hint" class="sr-only">쉼표로 구분된 양수 정수를 입력하세요</p>
+            </div>
+
+            <!-- 컨트롤 -->
+            <div class="btn-group">
+              <button class="btn" id="btn-kraft-add" aria-label="길이 2 추가">+ 길이 추가</button>
+              <button class="btn" id="btn-kraft-clear" aria-label="예시 [1,2,2]로 초기화">↺ 초기화</button>
+            </div>
+
+            <!-- Kraft 막대 SVG -->
+            <div class="svg-container" style="min-height:80px;">
+              <svg id="svg-kraft" role="img" aria-label="Kraft 부등식 막대 그래프 — 각 부호어의 면적 비율"></svg>
+            </div>
+
+            <!-- 합계 / 분해 -->
+            <div id="kraft-sum" aria-live="polite" role="status" style="font-family:var(--font-mono);font-size:var(--fs-2);"></div>
+            <div class="kraft-breakdown" id="kraft-breakdown" aria-live="polite"></div>
+
+            <!-- 판정 배지 -->
+            <div id="kraft-verdict" aria-live="polite" role="status"></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- ── 카드 4: 허프만 트리 만들기 게임 ──────────── -->
+      <article class="grid-cell" id="card-4" role="listitem" tabindex="0"
+               aria-label="단계 4: 허프만 트리 만들기 — 최적 순시부호 게임"
+               >
+        <span class="cell-badge" aria-hidden="true">4</span>
+        <div class="cell-inner">
+
+          <!-- 개념 텍스트 -->
+          <div class="cell-concept">
+            <h2>허프만 트리 만들기</h2>
+            <p class="intro-text">
+              <strong>허프만 부호(Huffman Code)</strong>는 빈도가 높은 글자일수록
+              짧은 부호어를 배정하는 <em>최적 순시부호</em>입니다.
+            </p>
+            <p class="intro-text">
+              알고리즘:
+            </p>
+            <ol style="font-size:var(--fs-1);padding-left:var(--space-3);line-height:2;">
+              <li>모든 글자를 빈도 기준 우선순위 큐에 넣는다</li>
+              <li>가장 빈도가 낮은 두 노드를 꺼내 합친다</li>
+              <li>합쳐진 노드를 큐에 다시 삽입한다</li>
+              <li>큐에 노드가 1개 남을 때까지 반복</li>
+            </ol>
+            <p class="intro-text" style="margin-top:var(--space-3);">
+              <strong>게임:</strong> "다음 단계" 버튼으로 한 단계씩 직접 빌드하거나,
+              "완성"으로 전체 트리를 한 번에 확인하세요.
+            </p>
+            <div>
+              <label for="freq-input">심볼:빈도 입력 (쉼표 구분)</label>
+              <input type="text" id="freq-input" value="A:5, B:2, C:3"
+                     placeholder="예: A:5, B:2, C:3" aria-describedby="freq-hint">
+              <p id="freq-hint" class="sr-only">심볼:빈도 쌍을 쉼표로 구분해 입력하세요</p>
+            </div>
+          </div>
+
+          <!-- 위젯 -->
+          <div class="cell-widget">
+            <!-- 현재 큐 상태 -->
+            <div>
+              <p style="font-size:var(--fs-1);font-weight:var(--fw-bold);margin-bottom:var(--space-1);">현재 큐 (빈도 오름차순)</p>
+              <div class="huff-queue" id="huff-queue" aria-label="현재 허프만 우선순위 큐" aria-live="polite"></div>
+            </div>
+
+            <!-- 컨트롤 -->
+            <div class="btn-group">
+              <button class="btn btn-primary" id="btn-huff-next" aria-label="허프만 한 단계 진행">▶ 다음 단계</button>
+              <button class="btn" id="btn-huff-build" aria-label="트리 전체 완성">⚡ 완성</button>
+              <button class="btn" id="btn-huff-reset" aria-label="처음으로 되돌리기">↺ 리셋</button>
+            </div>
+
+            <!-- 트리 SVG -->
+            <div class="svg-container">
+              <svg id="svg-huffman" role="img" aria-label="허프만 트리 시각화"></svg>
+            </div>
+
+            <!-- 코드 테이블 결과 -->
+            <div id="huff-result-wrap" style="display:none;">
+              <p style="font-size:var(--fs-1);font-weight:var(--fw-bold);margin-bottom:var(--space-1);">생성된 코드 테이블</p>
+              <table class="huff-result-table" aria-label="허프만 코드 결과 테이블">
+                <tbody id="huff-code-table"></tbody>
+              </table>
+            </div>
+
+            <!-- 피드백 -->
+            <div class="feedback" id="feedback-huffman" aria-live="polite" role="status">
+              빈도를 입력하고 "다음 단계"를 클릭하여 트리를 빌드하세요.
+            </div>
+          </div>
+        </div>
+      </article>
+
+    </section><!-- /.grid-storyboard -->
+
+    <hr class="section-divider">
+
+    <!-- ── 카드 5: 사례 갤러리 ──────────────────────────── -->
+    <section id="card-5" class="grid-cell" style="max-width:1280px;margin:0 auto var(--space-7);border-radius:var(--radius-4);"
+             aria-label="실제 앱에서 순시부호 활용 사례">
+      <h2 style="margin-bottom:var(--space-3);">실제 앱에서 순시부호는 어디에?</h2>
+      <p class="intro-text">
+        순시부호(prefix code)는 우리가 매일 쓰는 앱 속에 이미 내장되어 있습니다.
+        다섯 가지 대표 사례를 통해 개념을 현실과 연결하세요.
+      </p>
+
+      <div class="gallery-grid">
+
+        <!-- 사례 1: UTF-8 -->
+        <article class="gallery-card" aria-label="UTF-8 자기 동기화 prefix code">
+          <span class="gallery-tag">UTF-8</span>
+          <h3>UTF-8 — 자기 동기화 Prefix Code</h3>
+          <p>
+            첫 바이트의 선두 비트 패턴만 보면 전체 문자 길이를 즉시 알 수 있습니다:
+            <br><code style="font-family:var(--font-mono);font-size:12px;">0xxxxxxx</code> (1바이트),
+            <code style="font-family:var(--font-mono);font-size:12px;">110xxxxx</code> (2바이트),
+            <code style="font-family:var(--font-mono);font-size:12px;">1110xxxx</code> (3바이트),
+            <code style="font-family:var(--font-mono);font-size:12px;">11110xxx</code> (4바이트).
+            이 패턴이 접두 충돌 없이 설계되어, 중간 바이트에서도 즉시 경계를 파악할 수 있습니다.
+          </p>
+        </article>
+
+        <!-- 사례 2: ZIP/DEFLATE -->
+        <article class="gallery-card" aria-label="ZIP DEFLATE 허프만 압축">
+          <span class="gallery-tag">ZIP · DEFLATE</span>
+          <h3>ZIP/Gzip — DEFLATE 허프만 압축</h3>
+          <p>
+            ZIP과 Gzip은 DEFLATE 알고리즘 내부에서 허프만 부호를 사용합니다.
+            파일에서 자주 등장하는 바이트는 짧은 비트열, 드문 바이트는 긴 비트열로
+            인코딩하여 전체 파일 크기를 줄입니다. 이때 생성된 코드는 반드시
+            prefix-free(순시부호)이므로 구분자 없이 즉시 복호가 가능합니다.
+          </p>
+        </article>
+
+        <!-- 사례 3: QR 코드 -->
+        <article class="gallery-card" aria-label="QR 코드 에러 수정">
+          <span class="gallery-tag">QR 코드</span>
+          <h3>QR 코드 — 마스킹과 부호 설계</h3>
+          <p>
+            QR 코드는 심볼의 데이터 밀도와 에러 수정 레벨에 따라 다양한 길이의
+            비트 블록을 사용합니다. 포맷 정보 영역은 접두 패턴으로 설계되어
+            손상된 QR도 즉시 시작점을 파악하고 복원할 수 있습니다.
+            이는 순시부호 원리의 실시간 경계 감지 특성 덕분입니다.
+          </p>
+        </article>
+
+        <!-- 사례 4: 전화번호 -->
+        <article class="gallery-card" aria-label="전화번호 국가코드 접두 체계">
+          <span class="gallery-tag">전화번호</span>
+          <h3>전화번호 — 국가코드 Prefix 체계</h3>
+          <p>
+            국제전화번호 체계(ITU-T E.164)는 국가 코드(1~3자리) + 지역 번호 +
+            가입자 번호로 구성됩니다. 미국/캐나다는 <code style="font-family:var(--font-mono)">+1</code>,
+            한국은 <code style="font-family:var(--font-mono)">+82</code>로 시작하여
+            접두 패턴으로 나라를 즉시 구별할 수 있습니다.
+            이는 가변 길이 접두 코드의 실제 사례입니다.
+          </p>
+        </article>
+
+        <!-- 사례 5: 모스 부호 회상 -->
+        <article class="gallery-card" aria-label="모스 부호 — 순시부호가 아닌 이유 회상">
+          <span class="gallery-tag">모스 부호</span>
+          <h3>모스 부호 — 순시부호였다면?</h3>
+          <p>
+            카드 1에서 체험했듯, 모스 부호는 공백 구분자 없이 prefix-free 조건을
+            위반합니다. 만약 1840년대에 Huffman 방식의 순시부호 전신 코드가
+            설계되었다면, 공백 타이밍 실수로 인한 통신 오류가 사라졌을 것입니다.
+            현대의 모든 디지털 통신은 이 교훈을 바탕으로 prefix-free 코드를 씁니다.
+          </p>
+        </article>
+
+      </div><!-- /.gallery-grid -->
+    </section><!-- /#card-5 -->
+
+  </main>
+
+  <!-- ── 스크립트 ────────────────────────────────────────── -->
+  <script type="module" src="src/app.js"></script>
+  <script type="module">
+    // @MX:NOTE: 코드 테이블 삭제 버튼 초기 결선 — 인라인 HTML에서 생성된 행 처리
+    document.querySelectorAll('.btn-del-row').forEach(btn => {
+      btn.addEventListener('click', () => {
+        btn.closest('tr').remove();
+      });
+    });
+
+    // Huffman 결과 테이블 토글 — 완성 시 자동 표시
+    const observer = new MutationObserver(() => {
+      const body = document.getElementById('huff-code-table');
+      const wrap = document.getElementById('huff-result-wrap');
+      if (body && wrap) {
+        wrap.style.display = body.innerHTML.trim() ? 'block' : 'none';
+      }
+    });
+    const huffBody = document.getElementById('huff-code-table');
+    if (huffBody) observer.observe(huffBody, { childList: true, subtree: true });
+  </script>
+
+</body>
+</html>

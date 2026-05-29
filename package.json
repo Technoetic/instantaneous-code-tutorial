@@ -1,0 +1,15 @@
+{
+  "name": "instantaneous-code-tutorial",
+  "version": "1.0.0",
+  "description": "Interactive web tutorial for prefix code (instantaneous code) — Korean education-focused, vanilla JS + inline SVG",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:coverage": "c8 vitest run",
+    "test:watch": "vitest",
+    "lint": "biome check src/",
+    "format": "biome format --write src/"
+  },
+  "license": "MIT"
+}
